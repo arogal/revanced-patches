@@ -1,0 +1,11 @@
+[versions]
+agp = "8.7.3"
+kotlin = "2.0.21"
+revanced-patcher = "21.0.0"
+
+[libraries]
+revanced-patcher = { group = "app.revanced", name = "revanced-patcher", version.ref = "revanced-patcher" }
+
+[plugins]
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

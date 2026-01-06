@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+  attestations: write
+  id-token: write
+
+jobs:
+  release:
+    name: Build and Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build patches
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :patches:build --no-daemon
+
+      - name: Get version
+        id: version
+        run: |
+          VERSION=$(cat patches/build/version.txt 2>/dev/null || echo "1.0.0")
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Create Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Release v${{ steps.version.outputs.version }}
+          files: |
+            patches/build/libs/*.rvp
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+
+      - name: Create Pre-release
+        if: github.ref == 'refs/heads/dev'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}-dev
+          name: Pre-release v${{ steps.version.outputs.version }}-dev
+          files: |
+            patches/build/libs/*.rvp
+          generate_release_notes: true
+          draft: false
+          prerelease: true
+
+      - name: Update patch bundle JSON
+        if: github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # Generate patch bundle JSON for ReVanced Manager
+          ./scripts/generate-patch-bundle.sh "$VERSION"
+
+          # Commit and push to bundles branch
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git checkout --orphan bundles-temp || git checkout bundles
+          mkdir -p patch-bundle
+          cp scripts/patch-bundle.json patch-bundle/
+          git add patch-bundle/
+          git commit -m "Update patch bundle for v$VERSION" || true
+          git push origin HEAD:bundles --force
